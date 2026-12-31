@@ -117,7 +117,7 @@ public final class MainActivity extends Activity {
         verbosityView = new Spinner(this);
         verbosityView.setAdapter(new ArrayAdapter<>(
                 this, android.R.layout.simple_spinner_dropdown_item,
-                new String[]{"metadata", "payload"}));
+                new String[]{"metadata", "fields", "payload"}));
         captureRow.addView(verbosityView);
         layout.addView(captureRow);
 
@@ -200,8 +200,20 @@ public final class MainActivity extends Activity {
         String text = annotationView.getText().toString();
         executor.execute(() -> {
             try {
-                Python.getInstance().getModule("android_server").callAttr("annotate_capture", text);
-                runOnUiThread(() -> annotationView.setText(""));
+                boolean recorded = Python.getInstance().getModule("android_server")
+                        .callAttr("annotate_capture", text).toString().equals("True");
+                runOnUiThread(() -> {
+                    if (recorded) {
+                        if (annotationView.getText().toString().equals(text)) {
+                            annotationView.setText("");
+                        }
+                        Toast.makeText(this, "Annotation recorded", Toast.LENGTH_SHORT).show();
+                    } else {
+                        Toast.makeText(
+                                this, "Annotation not recorded; capture may be stopped or full",
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
             } catch (Exception exception) {
                 showError(exception);
             }

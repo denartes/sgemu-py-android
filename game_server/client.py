@@ -143,12 +143,12 @@ class GClient:
                 self.key = (self.key + 1) & 0xFF
         packet.write_len()
         raw = bytes(packet.buffer[: packet.index])
-        await diagnostics.write("game", self, raw, op, payload)
+        await diagnostics.write("game", self, raw, payload)
 
     async def send_raw(self, packet: SGPacket) -> None:
         packet.write_len()
         raw = bytes(packet.buffer[: packet.index])
-        await diagnostics.write("game", self, raw, raw[3])
+        await diagnostics.write("game", self, raw)
 
     async def on_disconnect(self) -> None:
         if self.disconnecting:

@@ -117,7 +117,7 @@ packaged evaluation data.
 ## Protocol diagnostics
 
 Capture is opt-in and separate from ordinary server logs. On Android, select
-`metadata` or `payload`, tap **Start Capture**, optionally enter an action and
+`metadata`, `fields`, or `payload`, tap **Start Capture**, optionally enter an action and
 tap **Annotate**, and tap **Stop Capture** when finished. **Copy capture** puts
 the current JSON snapshot on the clipboard; **Share capture** opens the Android
 share sheet with a JSON file. Clearing displayed server logs does not delete the
@@ -136,7 +136,7 @@ from core.runtime import start_runtime
 from core import diagnostics
 
 runtime = await start_runtime("config.xml", "bin")  # requires MongoDB
-session_id = diagnostics.start("metadata")  # or "payload"
+session_id = diagnostics.start("metadata")  # "fields" and "payload" are also supported
 diagnostics.annotate("opened the lobby")
 diagnostics.stop()
 open("capture.json", "w", encoding="utf-8").write(diagnostics.export())
@@ -147,8 +147,8 @@ await runtime.close()
 (4,096–4,000,000, default 1,000,000) to bound retained event data. The queue
 holds at most 1,024 events and drops new events rather than waiting if full
 or capture control is busy;
-oldest retained events are evicted at the limits. JSON envelope overhead is
-additional. Android uses the defaults, and keeps at most four cached share files.
+oldest retained events are evicted at the limits. JSON envelope overhead is additional. Android uses the defaults, and keeps at
+most four cached share files.
 Export is a snapshot and can also be requested while capture is running.
 
 The JSON contains `format_version`, unique `session_id`, UTC `started_at` and
@@ -169,6 +169,25 @@ guarantee that every aspect of a command is implemented. See
 [`FUNCTIONALITY_MATRIX.md`](FUNCTIONALITY_MATRIX.md) for verified coverage.
 An operation still in progress when capture stops is not transferred to a
 later session and may not appear in the stopped capture.
+
+`fields` adds a conservative `decoded_fields` object for recognized gameplay
+messages: movement (unit ID and coordinates), unit edits (unit ID and item
+counts), map changes (map ID and coordinates), profile operations, shop action
+and numeric IDs, game/lab entry actions, chat channel, and ping values. These
+are fixed-width protocol fields only; free-form strings, chat text, credentials,
+and unknown command bytes are never included. The existing `subcommand` field
+also identifies the branch of supported opcodes, including unsupported
+subcommands. `payload` includes the same decoded fields and only includes raw
+bytes for the fixed four-byte game ping/pong payload; all other payloads remain
+redacted.
+
+Annotation submission returns success only after its event is queued. Failed
+submissions (including stopped/full capture) preserve the text in the Android
+input. Successful events include the owning `session_id`.
+
+Outgoing diagnostics identify opcodes only for standard `0xAA`-framed packets.
+Nonstandard/headerless packet producers are reported with a null opcode and
+their full byte count; instrumentation does not insert or change framing.
 
 Even in `payload` mode, payloads are redacted except fixed-format game
 ping/pong data; login, registration, unknown commands, and all other payloads

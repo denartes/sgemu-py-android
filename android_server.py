@@ -146,10 +146,13 @@ def capture_active() -> bool:
     return diagnostics.active()
 
 
-def annotate_capture(text: str) -> None:
+def annotate_capture(text: str) -> bool:
     from core import diagnostics
 
-    diagnostics.annotate(text)
+    try:
+        return diagnostics.annotate(text)
+    except (RuntimeError, ValueError):
+        return False
 
 
 def export_capture() -> str:

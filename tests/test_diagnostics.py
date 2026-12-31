@@ -12,6 +12,7 @@ from data.login_queue import LoginQueue
 from game_server import handlers as game_handlers
 from game_server.client import GClient
 from login_server import handlers as login_handlers
+from login_server.client import LClient
 from login_server.server import LoginServer
 from sg.config import ConfigData, GameServerConfig, LoginServerConfig, RPCConfig
 from sg.sg_packet import SGPacket, build_length_prefix
@@ -255,3 +256,140 @@ def test_in_flight_packet_does_not_move_to_a_new_session():
         assert result["events"] == []
 
     asyncio.run(exercise())
+
+
+def test_gameplay_decoded_fields_are_safe_and_configurable():
+    client = SimpleNamespace(diagnostic_id="game")
+    game_handlers.register_handlers()
+    diagnostics.start("fields")
+
+    async def unsupported(_client, _packet):
+        return "unsupported_subcommand"
+
+    async def exercise():
+        await diagnostics.dispatch(
+            "game",
+            client,
+            SGPacket.from_ref(
+                bytes([0x80, 0, 0, 0, 0, 0, 0, 0x16]) + b"\x00\x00\x00\x2a\xff\xfe\x00\x03"
+            ),
+            game_handlers.HANDLERS,
+        )
+        await diagnostics.dispatch(
+            "game",
+            client,
+            SGPacket.from_ref(bytes([0x2E]) + b"\x00\x01\x86\xa0\x00\x0a\x00\x14\x00\x00"),
+            game_handlers.HANDLERS,
+        )
+        await diagnostics.dispatch(
+            "game",
+            client,
+            SGPacket.from_ref(bytes([0x2A, 2, 8]) + b"private chat"),
+            game_handlers.HANDLERS,
+        )
+        await diagnostics.dispatch(
+            "game", client, SGPacket.from_ref(bytes([0x0E, 99])), {0x0E: unsupported}
+        )
+
+    originals = {op: game_handlers.HANDLERS[op] for op in (0x80, 0x2E, 0x2A)}
+    for op in originals:
+        game_handlers.HANDLERS[op] = lambda *_: _async_none()
+    try:
+        asyncio.run(exercise())
+    finally:
+        game_handlers.HANDLERS.update(originals)
+    diagnostics.stop()
+    exported = diagnostics.export()
+    events = json.loads(exported)["events"]
+    assert events[0]["decoded_fields"] == {"command_type": "move", "unit_id": 42, "x": -2, "y": 3}
+    assert events[1]["decoded_fields"] == {
+        "command_type": "map_change",
+        "map_id": 100000,
+        "x": 10,
+        "y": 20,
+    }
+    assert events[2]["decoded_fields"] == {"command_type": "chat", "channel": 2}
+    assert events[3]["outcome"] == "unsupported_subcommand"
+    assert events[3]["subcommand"] == "0x63"
+    assert events[3]["decoded_fields"] == {"command_type": "game_enter", "action": 99}
+    assert "private chat" not in exported
+    assert android_server.start_capture("metadata")
+    diagnostics.packet("game", "g", "incoming", 0x80, 15, "processed")
+    android_server.stop_capture()
+    assert "decoded_fields" not in json.loads(android_server.export_capture())["events"][0]
+
+
+async def _async_none():
+    return None
+
+
+class _Writer:
+    def __init__(self):
+        self.packets = []
+
+    def get_extra_info(self, _key):
+        return None
+
+    def write(self, data):
+        self.packets.append(bytes(data))
+
+    async def drain(self):
+        pass
+
+
+def test_send_bytes_unchanged_with_capture_for_framed_and_raw_packets():
+    async def send_client(client_type, raw=False, headerless=False):
+        writer = _Writer()
+        client = client_type(None, None, writer, LoginQueue())
+        if raw:
+            packet = SGPacket()
+            packet.write_bytes(b"\x01\x02")
+        elif headerless:
+            packet = SGPacket()
+            packet.write_bytes(b"\x01\x00\x00\x00\x02")
+        else:
+            packet = SGPacket()
+            packet.write_header(0x16)
+            packet.write_bytes(b"\x00\x01")
+            packet.w_skip(2)
+        await client.send_raw(packet) if raw else await client.send(packet)
+        return writer.packets, client.key
+
+    async def exercise():
+        no_capture = {}
+        with_capture = {}
+        for cls in (LClient, GClient):
+            no_capture[cls.__name__] = await send_client(cls)
+            no_capture[cls.__name__ + "_raw"] = await send_client(cls, raw=True)
+        no_capture["game_headerless"] = await send_client(GClient, headerless=True)
+        diagnostics.start("fields")
+        for cls in (LClient, GClient):
+            with_capture[cls.__name__] = await send_client(cls)
+            with_capture[cls.__name__ + "_raw"] = await send_client(cls, raw=True)
+        with_capture["game_headerless"] = await send_client(GClient, headerless=True)
+        diagnostics.stop()
+        assert with_capture == no_capture
+        events = json.loads(diagnostics.export())["events"]
+        raw_events = [e for e in events if e["payload_size"] == 2]
+        assert len(raw_events) == 2
+        assert all(e["opcode"] is None and e["outcome"] == "sent" for e in raw_events)
+        headerless = [e for e in events if e["payload_size"] == 5]
+        assert len(headerless) == 1
+        assert headerless[0]["opcode"] is None
+
+    asyncio.run(exercise())
+
+
+def test_annotation_returns_explicit_result_and_session_id(monkeypatch):
+    assert not android_server.annotate_capture("nothing active")
+    session_id = diagnostics.start()
+    assert android_server.annotate_capture("manual action")
+    diagnostics.stop()
+    event = json.loads(diagnostics.export())["events"][0]
+    assert event["session_id"] == session_id
+
+    capture = diagnostics.Capture()
+    monkeypatch.setattr(capture, "record", lambda _event: False)
+    monkeypatch.setattr(diagnostics, "_capture", capture)
+    assert not android_server.annotate_capture("queue full")
+    capture.stop()
