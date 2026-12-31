@@ -31,6 +31,7 @@ class GameServer:
         self.db_run = Runner()
         self.server_time = time.time()
         self._server: Optional[asyncio.AbstractServer] = None
+        self._client_tasks: set[asyncio.Task[None]] = set()
         self._save_task: Optional[asyncio.Task[None]] = None
         self._closing = False
 
@@ -71,6 +72,9 @@ class GameServer:
         await map_obj.send_all(packet)
 
     async def _accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        task = asyncio.current_task()
+        if task is not None:
+            self._client_tasks.add(task)
         try:
             writer.transport.set_write_buffer_limits(high=256 * 1024)
         except Exception:
@@ -81,6 +85,8 @@ class GameServer:
         except Exception:
             log.exception("Game client error")
         finally:
+            if task is not None:
+                self._client_tasks.discard(task)
             try:
                 writer.close()
                 await writer.wait_closed()
@@ -95,9 +101,16 @@ class GameServer:
                 await self._save_task
             except asyncio.CancelledError:
                 pass
-        if self._server:
-            self._server.close()
-            await self._server.wait_closed()
+        server = self._server
+        if server:
+            server.close()
+        tasks = tuple(self._client_tasks)
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        if server:
+            await server.wait_closed()
             self._server = None
         await self.run.stop_and_wait()
         await self.db_run.stop_and_wait()

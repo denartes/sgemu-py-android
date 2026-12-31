@@ -83,6 +83,41 @@ requests. Tests do not require a running MongoDB service.
 - The emulator implements only the game behavior present in this codebase; it
   is not a complete replacement for the original service.
 
+## Android private evaluation build
+
+The `android/` project packages the Python 3.10 runtime with the existing
+backend using Chaquopy. It targets ARM64 Android devices (API 26+, target API
+35) and is intended for private engineering evaluation. The app extracts its
+included configuration and game data to app-private storage, uses SQLite for
+account/player persistence, and runs the login and game servers as a
+user-started foreground service. The single Start/Stop control manages both
+servers; their status and selectable diagnostic logs are shown in the app.
+
+Both listeners and the advertised server address are forced to `127.0.0.1`.
+The app requests Android's socket permission to serve local TCP connections,
+but makes no internet connection during normal operation. It requires no root
+access, companion application, MongoDB installation, or network connectivity.
+SQLite data and logs remain in app-private storage. Android may stop the service
+if the user force-stops the app or the operating system terminates its process.
+
+Build a debug APK with Java 17, Android SDK platform 35, and Gradle 8.13:
+
+```bash
+gradle --no-daemon -p android :app:assembleDebug
+```
+
+The APK is written to
+`android/app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions builds this
+APK and publishes it as the `sgemu-android-debug` workflow artifact. Build-time
+Gradle/Chaquopy dependency downloads require network access; the installed app
+does not. This is a debug APK and is not configured for public release signing.
+The APK includes the existing license and attribution notices alongside the
+packaged evaluation data.
+
+Redistribution questions are tracked separately in
+[`LICENSING_FOLLOW_UP.md`](LICENSING_FOLLOW_UP.md); retain the existing
+[`NOTICE.md`](NOTICE.md) and [`LICENSE`](LICENSE).
+
 ## Versioning and releases
 
 There is no separately published Python package version. Use Semantic Versioning

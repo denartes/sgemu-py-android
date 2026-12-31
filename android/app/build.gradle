@@ -1,0 +1,61 @@
+plugins {
+    id "com.android.application"
+    id "com.chaquo.python"
+}
+
+android {
+    namespace "org.sgemu.local"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "org.sgemu.local"
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName "0.1.0"
+        ndk {
+            abiFilters "arm64-v8a"
+        }
+    }
+
+    sourceSets {
+        main {
+            python.srcDir("../../")
+            assets.srcDir(layout.buildDirectory.dir("generated/serverAssets"))
+        }
+    }
+}
+
+python {
+    version = "3.10"
+}
+
+def repositoryRoot = project.file("../..")
+def generatedServerAssets = layout.buildDirectory.dir("generated/serverAssets")
+
+tasks.register("prepareServerAssets", Copy) {
+    from(repositoryRoot.toPath().resolve("config.xml").toFile()) {
+        into("server")
+    }
+    from(repositoryRoot.toPath().resolve("bin").toFile()) {
+        include("sg_items.xml", "sg_units.xml", "sg_ranks.xml", "sg_shop.xml", "sg_binds.xml")
+        into("server/bin")
+    }
+    from(repositoryRoot.toPath().resolve("login_server/faction_blob.bin").toFile()) {
+        into("server")
+    }
+    from(repositoryRoot.toPath().resolve("LICENSE").toFile()) {
+        into("server/licenses")
+    }
+    from(repositoryRoot.toPath().resolve("NOTICE.md").toFile()) {
+        into("server/licenses")
+    }
+    from(repositoryRoot.toPath().resolve("LICENSING_FOLLOW_UP.md").toFile()) {
+        into("server/licenses")
+    }
+    into(generatedServerAssets)
+}
+
+tasks.named("preBuild").configure {
+    dependsOn("prepareServerAssets")
+}
