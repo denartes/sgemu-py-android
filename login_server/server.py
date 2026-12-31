@@ -21,6 +21,7 @@ class LoginServer:
         self.cfg = cfg
         self.login_queue = login_queue
         self._server: Optional[asyncio.AbstractServer] = None
+        self._client_tasks: set[asyncio.Task[None]] = set()
         host = cfg.ls.ip
         port = cfg.ls.port
         self.login_ip_packed = socket.inet_aton(cfg.ls.wanip)
@@ -37,6 +38,9 @@ class LoginServer:
             log.info("LoginServer listening on %s", s.getsockname())
 
     async def _accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        task = asyncio.current_task()
+        if task is not None:
+            self._client_tasks.add(task)
         try:
             writer.transport.set_write_buffer_limits(high=256 * 1024)
         except Exception:
@@ -47,6 +51,8 @@ class LoginServer:
         except Exception:
             log.exception("Login client error")
         finally:
+            if task is not None:
+                self._client_tasks.discard(task)
             try:
                 writer.close()
                 await writer.wait_closed()
@@ -54,7 +60,14 @@ class LoginServer:
                 pass
 
     async def close(self) -> None:
-        if self._server:
-            self._server.close()
-            await self._server.wait_closed()
+        server = self._server
+        if server:
+            server.close()
+        tasks = tuple(self._client_tasks)
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        if server:
+            await server.wait_closed()
             self._server = None

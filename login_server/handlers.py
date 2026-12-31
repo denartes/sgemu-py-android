@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Awaitable, Callable, Dict
 
@@ -18,7 +19,12 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-_FACTION_BLOB = (Path(__file__).resolve().parent / "faction_blob.bin").read_bytes()
+_FACTION_BLOB_PATH = os.environ.get("SGEMU_FACTION_BLOB")
+_FACTION_BLOB = (
+    Path(_FACTION_BLOB_PATH).read_bytes()
+    if _FACTION_BLOB_PATH
+    else (Path(__file__).resolve().parent / "faction_blob.bin").read_bytes()
+)
 
 HANDLERS: Dict[int, Callable[["LClient", SGPacket], Awaitable[None]]] = {}
 
