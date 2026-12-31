@@ -279,7 +279,7 @@ async def dispatch(server: str, client, p, handlers: dict) -> None:
     op = p.read_byte()
     fn = handlers.get(op)
     if fn is None:
-        log.warning("unregistered %s opcode 0x%02x", server, op)
+        log.warning("unregistered %s opcode", server)
         if capturing:
             packet(
                 server,
