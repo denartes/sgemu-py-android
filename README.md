@@ -10,8 +10,9 @@ This repository is a **fork** of [sinni800/sgemu](https://github.com/sinni800/sg
   protocol handlers.
 - `core/` contains shared networking, scheduling, and packet helpers; `sg/`
   contains protocol utilities and configuration parsing.
-- `data/` contains MongoDB models, static data loading, and the in-memory login
-  queue. `bin/` contains the game data XML files.
+- `data/` contains account/player models, MongoDB and SQLite persistence, static
+  data loading, and the in-memory login queue. `bin/` contains the game data XML
+  files.
 
 The login queue is process-local and is not persisted. The RPC configuration is
 retained for compatibility, but the Python servers communicate through the
@@ -27,7 +28,7 @@ and third-party material.
 
 - Python 3.10+
 - MongoDB (local default: `mongodb://localhost:27017/`)
-- Game data XML files under `sgemu-py/bin/` (included in this tree; `main.py` falls back to `../bin` if missing)
+- Game data XML files under `bin/` (included in this tree; `main.py` falls back to `../bin` if missing)
 - Development checks: pytest and Ruff, installed from `requirements-dev.txt`
 
 ## Setup
@@ -45,8 +46,8 @@ For development and tests, install the development dependencies instead:
 python -m pip install -r requirements-dev.txt
 ```
 
-Ensure MongoDB is running. The included `bin/` directory is used by default.
-If it is absent, the program checks `../bin`:
+For desktop startup, ensure MongoDB is running. The included `bin/` directory
+is used by default. If it is absent, the program checks `../bin`:
 
 ```bash
 xcopy /E /I /Y ..\bin bin
@@ -76,12 +77,24 @@ requests. Tests do not require a running MongoDB service.
 
 ## Limitations
 
-- MongoDB is required to run the servers; it is not needed for the current test
-  suite.
+- MongoDB is required by desktop `main.py`; the embedded Android runtime uses
+  standard-library SQLite instead. Neither requires MongoDB for the current
+  test suite.
 - The login queue and player/map state are in memory, so they do not provide
-  multi-process coordination or durable queueing.
-- The emulator implements only the game behavior present in this codebase; it
-  is not a complete replacement for the original service.
+  multi-process coordination or durable queueing. Character documents, units,
+  and inventory are saved periodically and on disconnect; unsaved changes can
+  be lost on process termination.
+- Battle-zone packets and unit movement exist, but combat simulation, battle
+  objectives/results, and progression rewards are unimplemented. Several
+  handlers return fixed data or acknowledgements, and shop/equipment/movement
+  validation is incomplete.
+- Authentication uses unsalted MD5 password digests and an IP-keyed handoff;
+  protocol diagnostics can log sensitive payloads. This is not a hardened
+  public service or a complete replacement for the original service.
+
+See [`FUNCTIONALITY_MATRIX.md`](FUNCTIONALITY_MATRIX.md) for the source-backed
+inventory of all registered packet handlers, gameplay systems, character/unit
+persistence, battle capabilities, placeholders, and test coverage.
 
 ## Android private evaluation build
 
