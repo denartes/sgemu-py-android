@@ -114,7 +114,7 @@ def test_read_packet_eof() -> None:
 
 def test_read_packet_bad_header() -> None:
     async def run() -> None:
-        reader = _ChunksReader([b"\xBB\x00\x01"])
+        reader = _ChunksReader([b"\xbb\x00\x01"])
         pkt = SGPacket()
 
         async def cb(_p: SGPacket) -> None:

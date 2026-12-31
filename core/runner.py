@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Awaitable, Callable, Optional, Union
+from typing import Callable, Optional
 
 log = logging.getLogger(__name__)
 

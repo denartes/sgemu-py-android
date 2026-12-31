@@ -159,8 +159,6 @@ def load_units(path: Path) -> None:
     tree = ET.parse(path)
     root = tree.getroot()
     for group in root.findall("UnitGroup"):
-        div_name = _s(group, "Division", "Other")
-        d = divisions_map.get(div_name, DType.OTHER)
         for u in group.findall("Unit"):
             ud = UnitData(
                 name=_s(u, "Name"),

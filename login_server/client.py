@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import logging
 from typing import TYPE_CHECKING, Optional
 
@@ -65,7 +64,10 @@ class LClient:
                 hexdump = " ".join(f"{b:02x}" for b in bytes(p.buffer[:64]))
                 log.warning(
                     "unregistered opcode %s (0x%02x)  payload(%d bytes): %s",
-                    op, op, len(p.buffer), hexdump,
+                    op,
+                    op,
+                    len(p.buffer),
+                    hexdump,
                 )
                 return
             log.info("dispatch opcode %s (0x%02x) -> %s", op, op, fn.__name__)

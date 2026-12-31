@@ -34,7 +34,7 @@ def test_key2_constant() -> None:
 
 def test_crypt_xor() -> None:
     buf = bytearray([0xFF, 0x00, 0xAA])
-    key = b"\x0F\xF0"
+    key = b"\x0f\xf0"
     crypt(buf, key)
     assert buf == bytearray([0xF0, 0xF0, 0xAA ^ 0x0F])
 

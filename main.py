@@ -39,7 +39,9 @@ async def main() -> None:
     login_server = LoginServer(cfg, login_queue)
     await game_server.start()
     await login_server.start()
-    log.info("SGEmu running: login %s:%s game %s:%s", cfg.ls.ip, cfg.ls.port, cfg.gs.ip, cfg.gs.port)
+    log.info(
+        "SGEmu running: login %s:%s game %s:%s", cfg.ls.ip, cfg.ls.port, cfg.gs.ip, cfg.gs.port
+    )
     try:
         await asyncio.Event().wait()
     except asyncio.CancelledError:
