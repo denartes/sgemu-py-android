@@ -91,7 +91,7 @@ backend using Chaquopy. It targets ARM64 Android devices (API 26+, target API
 included configuration and game data to app-private storage, uses SQLite for
 account/player persistence, and runs the login and game servers as a
 user-started foreground service. The single Start/Stop control manages both
-servers; their status and selectable diagnostic logs are shown in the app.
+servers; their status and selectable server logs are shown in the app.
 
 Both listeners and the advertised server address are forced to `127.0.0.1`.
 The app requests Android's socket permission to serve local TCP connections,
@@ -113,6 +113,70 @@ Gradle/Chaquopy dependency downloads require network access; the installed app
 does not. This is a debug APK and is not configured for public release signing.
 The APK includes the existing license and attribution notices alongside the
 packaged evaluation data.
+
+## Protocol diagnostics
+
+Capture is opt-in and separate from ordinary server logs. On Android, select
+`metadata` or `payload`, tap **Start Capture**, optionally enter an action and
+tap **Annotate**, and tap **Stop Capture** when finished. **Copy capture** puts
+the current JSON snapshot on the clipboard; **Share capture** opens the Android
+share sheet with a JSON file. Clearing displayed server logs does not delete the
+capture or the server log file. Capture continues while the app is backgrounded
+and its process remains alive, including when the server is stopped and
+restarted. A new capture replaces the previous in-memory session, so export it
+first. Capture is lost if the process is killed. Up to four immutable share
+files are kept in the app's cache; older exports are deleted when sharing again
+or Android may clear them.
+
+For desktop testing, `python -m asyncio` provides an interactive asyncio
+console. After starting a runtime, capture can be controlled independently:
+
+```python
+from core.runtime import start_runtime
+from core import diagnostics
+
+runtime = await start_runtime("config.xml", "bin")  # requires MongoDB
+session_id = diagnostics.start("metadata")  # or "payload"
+diagnostics.annotate("opened the lobby")
+diagnostics.stop()
+open("capture.json", "w", encoding="utf-8").write(diagnostics.export())
+await runtime.close()
+```
+
+`start` accepts `max_events` (1–10,000, default 2,000) and `max_bytes`
+(4,096–4,000,000, default 1,000,000) to bound retained event data. The queue
+holds at most 1,024 events and drops new events rather than waiting if full
+or capture control is busy;
+oldest retained events are evicted at the limits. JSON envelope overhead is
+additional. Android uses the defaults, and keeps at most four cached share files.
+Export is a snapshot and can also be requested while capture is running.
+
+The JSON contains `format_version`, unique `session_id`, UTC `started_at` and
+`stopped_at`, `verbosity`, `dropped_events`, `evicted_events`, and `events`.
+Packet events contain UTC `timestamp`, `server`, per-connection
+`connection_id`, `direction`, hexadecimal `opcode`, direction-aware
+`opcode_name` (or null), `payload_size` in bytes excluding the opcode, and
+`outcome`. Outgoing size describes the transmitted frame after the opcode;
+incoming size describes the decoded message after the opcode. Framing errors
+instead report the buffered size and may not have an opcode. Optional
+`subcommand` and `error_type` fields identify branches and exception classes;
+exception messages are not exported. Events are recorded when processing
+finishes, so their order may differ from timestamp order. Outcomes include
+`processed`, `sent`, `ignored`, `rejected`, `partial`,
+`unknown_opcode`, `unsupported_subcommand`, `malformed`, `handler_exception`,
+and `send_exception`. Handler results reflect the instrumented branches, not a
+guarantee that every aspect of a command is implemented. See
+[`FUNCTIONALITY_MATRIX.md`](FUNCTIONALITY_MATRIX.md) for verified coverage.
+An operation still in progress when capture stops is not transferred to a
+later session and may not appear in the stopped capture.
+
+Even in `payload` mode, payloads are redacted except fixed-format game
+ping/pong data; login, registration, unknown commands, and all other payloads
+are never included. Ping/pong bytes are limited to 128 bytes. Annotation text is
+included verbatim (maximum 512 characters): **do not enter passwords, account
+details, or other sensitive information**. Review captures before copying or
+sharing them. The clipboard and the selected share recipient are outside the
+app's control.
 
 Redistribution questions are tracked separately in
 [`LICENSING_FOLLOW_UP.md`](LICENSING_FOLLOW_UP.md); retain the existing

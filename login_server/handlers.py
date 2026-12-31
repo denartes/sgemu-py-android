@@ -26,7 +26,7 @@ _FACTION_BLOB = (
     else (Path(__file__).resolve().parent / "faction_blob.bin").read_bytes()
 )
 
-HANDLERS: Dict[int, Callable[["LClient", SGPacket], Awaitable[None]]] = {}
+HANDLERS: Dict[int, Callable[["LClient", SGPacket], Awaitable[str | None]]] = {}
 
 
 def register_handlers() -> None:
@@ -52,7 +52,7 @@ async def on_welcome(c: "LClient", p: SGPacket) -> None:
     await c.send(packet)
 
 
-async def on_welcome2(c: "LClient", p: SGPacket) -> None:
+async def on_welcome2(c: "LClient", p: SGPacket) -> str | None:
     branch = p.read_byte()
     if branch == 0:
         packet = SGPacket(20)
@@ -109,9 +109,11 @@ async def on_welcome2(c: "LClient", p: SGPacket) -> None:
             )
         )
         await c.send(packet)
+    else:
+        return "unsupported_subcommand"
 
 
-async def on_planet_data(c: "LClient", p: SGPacket) -> None:
+async def on_planet_data(c: "LClient", p: SGPacket) -> str:
     out = SGPacket(200)
     out.write_header(LC.CS_PLANET_DATA)
     out.write_byte(1)
@@ -131,9 +133,10 @@ async def on_planet_data(c: "LClient", p: SGPacket) -> None:
     out.write_byte(0)
     out.write_int16(0)
     await c.send(out)
+    return "partial"
 
 
-async def on_register(c: "LClient", p: SGPacket) -> None:
+async def on_register(c: "LClient", p: SGPacket) -> str | None:
     user = p.read_len_string()
     password = p.read_len_string()
     email = p.read_len_string()
@@ -141,6 +144,8 @@ async def on_register(c: "LClient", p: SGPacket) -> None:
     if ec == 1:
         c.temp_user = M.User("", user, email, password)
     await send_message(c, ec, s)
+    if ec != 1:
+        return "rejected"
 
 
 async def on_friend_select(c: "LClient", p: SGPacket) -> None:
@@ -151,9 +156,9 @@ async def on_friend_select(c: "LClient", p: SGPacket) -> None:
     await c.send(packet)
 
 
-async def on_register_done(c: "LClient", p: SGPacket) -> None:
+async def on_register_done(c: "LClient", p: SGPacket) -> str | None:
     if c.temp_user is None:
-        return
+        return "ignored"
     player = M.new_player()
     player.faction = p.read_int32()
     player.avatar = p.read_byte()
@@ -164,12 +169,15 @@ async def on_register_done(c: "LClient", p: SGPacket) -> None:
     player.mech_apt = p.read_byte()
     player.name = c.temp_user.user
     c.temp_user.id = db.new_id()
-    if M.register_user(c.temp_user):
+    registered = M.register_user(c.temp_user)
+    if registered:
         player.id = db.new_id()
         player.user_id = c.temp_user.id
         M.set_default_stats(player)
         M.register_player(player)
     c.temp_user = None
+    if not registered:
+        return "rejected"
 
 
 async def on_login_welcome(c: "LClient", p: SGPacket) -> None:
@@ -187,7 +195,7 @@ async def on_faction_data(c: "LClient", p: SGPacket) -> None:
     await c.send(packet)
 
 
-async def on_login(c: "LClient", p: SGPacket) -> None:
+async def on_login(c: "LClient", p: SGPacket) -> str | None:
     user = p.read_len_string()
     password = p.read_len_string()
     ec, s, uid = M.login(user, password)
@@ -195,3 +203,5 @@ async def on_login(c: "LClient", p: SGPacket) -> None:
     if ec == 0:
         c.login_queue.add(c.ip, uid)
         await send_to_game_server(c, user)
+    else:
+        return "rejected"

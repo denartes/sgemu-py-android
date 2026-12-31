@@ -126,3 +126,33 @@ def get_logs() -> str:
             return stream.read().decode("utf-8", errors="replace")
     except OSError as exc:
         return f"Unable to read diagnostic logs: {exc}"
+
+
+def start_capture(verbosity: str = "metadata") -> str:
+    from core import diagnostics
+
+    return diagnostics.start(verbosity)
+
+
+def stop_capture() -> None:
+    from core import diagnostics
+
+    diagnostics.stop()
+
+
+def capture_active() -> bool:
+    from core import diagnostics
+
+    return diagnostics.active()
+
+
+def annotate_capture(text: str) -> None:
+    from core import diagnostics
+
+    diagnostics.annotate(text)
+
+
+def export_capture() -> str:
+    from core import diagnostics
+
+    return diagnostics.export()

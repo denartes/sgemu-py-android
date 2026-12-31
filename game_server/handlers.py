@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-HANDLERS: Dict[int, Callable[["GClient", SGPacket], Awaitable[None]]] = {}
+HANDLERS: Dict[int, Callable[["GClient", SGPacket], Awaitable[str | None]]] = {}
 
 
 def register_handlers() -> None:
@@ -51,7 +51,7 @@ async def on_ping(c: "GClient", p: SGPacket) -> None:
     await c.send(packet)
 
 
-async def on_lab_enter(c: "GClient", p: SGPacket) -> None:
+async def on_lab_enter(c: "GClient", p: SGPacket) -> str:
     packet = SGPacket(20)
     packet.write_header(GC.CSM_LAB_ENTER)
     packet.write_byte(0)
@@ -59,9 +59,10 @@ async def on_lab_enter(c: "GClient", p: SGPacket) -> None:
     packet.write_int16(0)
     packet.write_byte(0)
     await c.send(packet)
+    return "partial"
 
 
-async def on_game_enter(c: "GClient", p: SGPacket) -> None:
+async def on_game_enter(c: "GClient", p: SGPacket) -> str | None:
     typ = p.read_byte()
     if typ == 1:
         packet = SGPacket(21)
@@ -78,13 +79,16 @@ async def on_game_enter(c: "GClient", p: SGPacket) -> None:
         packet.write_byte(1)
         packet.write_int32(0)
         await c.send(packet)
+        return "partial"
+    else:
+        return "unsupported_subcommand"
 
 
 async def on_name_request(c: "GClient", p: SGPacket) -> None:
     await sp.send_player_names(c)
 
 
-async def on_move(c: "GClient", p: SGPacket) -> None:
+async def on_move(c: "GClient", p: SGPacket) -> str | None:
     p.r_skip(6)
     tp = p.read_byte()
     if tp == 0x16:
@@ -98,7 +102,7 @@ async def on_move(c: "GClient", p: SGPacket) -> None:
             unit = c.units.get(uid)
             if unit is None:
                 log.warning("move unknown id %s", uid)
-                return
+                return "ignored"
             unit.x = x
             unit.y = y
         packet = SGPacket(50)
@@ -115,13 +119,15 @@ async def on_move(c: "GClient", p: SGPacket) -> None:
         packet.write_byte(0)
         if c.map:
             await c.map.send_all(packet)
+    else:
+        return "unsupported_subcommand"
 
 
-async def on_unit_edit(c: "GClient", p: SGPacket) -> None:
+async def on_unit_edit(c: "GClient", p: SGPacket) -> str | None:
     uid = p.read_uint32()
     unit = c.units.get(uid)
     if not unit:
-        return
+        return "ignored"
     items_remove = p.read_byte()
     for _ in range(items_remove):
         item_id = p.read_uint16()
@@ -153,9 +159,10 @@ async def on_unit_edit(c: "GClient", p: SGPacket) -> None:
     packet.write_header(GC.CSM_LAB_ENTER)
     packet.write_bytes(bytes([0x01, 0x00, 0x00]))
     await c.send(packet)
+    return "partial"
 
 
-async def on_shop_request(c: "GClient", p: SGPacket) -> None:
+async def on_shop_request(c: "GClient", p: SGPacket) -> str | None:
     p.read_int32()
     action = p.read_byte()
     if action == 1:
@@ -165,8 +172,12 @@ async def on_shop_request(c: "GClient", p: SGPacket) -> None:
         uname = p.read_len_string()
         p.read_byte()
         await on_unit_buy_request(c, uid, uname)
+        return "partial"
     elif action == 3:
         await on_unit_sell_request(c, p.read_uint32())
+        return "partial"
+    else:
+        return "unsupported_subcommand"
 
 
 async def on_unit_sell_request(c: "GClient", unit_id: int) -> None:
@@ -190,7 +201,7 @@ async def on_unit_buy_request(c: "GClient", unit_id: int, unit_name: str) -> Non
         await sp.send_player_stats(c)
 
 
-async def on_profile_request(c: "GClient", p: SGPacket) -> None:
+async def on_profile_request(c: "GClient", p: SGPacket) -> str | None:
     p.read_byte()
     pid = p.read_uint32()
     if pid == c.id:
@@ -200,6 +211,8 @@ async def on_profile_request(c: "GClient", p: SGPacket) -> None:
             other = c.map.players.get(pid)
             if other:
                 await c.send(sp.profile_info(c, other.player))
+                return None
+        return "ignored"
 
 
 async def on_map_change_request(c: "GClient", p: SGPacket) -> None:
@@ -234,7 +247,7 @@ async def on_map_change_request(c: "GClient", p: SGPacket) -> None:
     await c.send(packet)
 
 
-async def on_profile_leave(c: "GClient", p: SGPacket) -> None:
+async def on_profile_leave(c: "GClient", p: SGPacket) -> str | None:
     t = p.read_byte()
     cl = p.read_byte()
     e = p.read_byte()
@@ -246,6 +259,8 @@ async def on_profile_leave(c: "GClient", p: SGPacket) -> None:
         c.player.clout += cl
         c.player.education += e
         c.player.mech_apt += m
+    else:
+        return "rejected"
 
 
 async def on_disconnect_packet(c: "GClient", p: SGPacket) -> None:

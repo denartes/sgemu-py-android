@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import uuid
 from typing import TYPE_CHECKING, Dict, Optional
 
+from core import diagnostics
 from data import models as M
 from data import data_loader as dl
 from data.login_queue import LoginQueue
@@ -44,6 +46,7 @@ class GClient:
         self.player: Optional[M.Player] = None
         self.units: Dict[int, Unit] = {}
         self.map: Optional[GameMap] = None
+        self.diagnostic_id = uuid.uuid4().hex
 
     async def run(self) -> None:
         try:
@@ -108,34 +111,44 @@ class GClient:
         assert self.packet is not None
 
         async def on_pkt(p: SGPacket) -> None:
-            op = p.read_byte()
-            fn = handlers.HANDLERS.get(op)
-            if fn is None:
-                log.warning("unregistered game opcode %s", op)
-                return
-            await fn(self, p)
+            await diagnostics.dispatch("game", self, p, handlers.HANDLERS)
 
         while True:
             err = await read_packet_from_stream(self.packet, self.reader, on_pkt)
             if err != 0:
+                if err != -1 or self.packet.index:
+                    diagnostics.packet(
+                        "game",
+                        self.diagnostic_id,
+                        "incoming",
+                        None,
+                        self.packet.index,
+                        "malformed",
+                        error=f"frame_error_{err}",
+                    )
                 return
 
     async def send(self, packet: SGPacket) -> None:
+        op = packet.buffer[3]
+        payload = (
+            bytes(packet.buffer[4 : packet.index])
+            if diagnostics.active() and op == 0x56 and not packet.encrypted
+            else b""
+        )
         if not packet.encrypted:
-            op = packet.buffer[3]
             if should_encrypt_send(op):
                 packet.w_skip(2)
                 encrypt_packet(memoryview(packet.buffer)[: packet.index], self.key)
                 packet.encrypted = True
                 self.key = (self.key + 1) & 0xFF
         packet.write_len()
-        self.writer.write(bytes(packet.buffer[: packet.index]))
-        await self.writer.drain()
+        raw = bytes(packet.buffer[: packet.index])
+        await diagnostics.write("game", self, raw, op, payload)
 
     async def send_raw(self, packet: SGPacket) -> None:
         packet.write_len()
-        self.writer.write(bytes(packet.buffer[: packet.index]))
-        await self.writer.drain()
+        raw = bytes(packet.buffer[: packet.index])
+        await diagnostics.write("game", self, raw, raw[3])
 
     async def on_disconnect(self) -> None:
         if self.disconnecting:
