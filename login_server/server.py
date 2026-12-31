@@ -30,13 +30,13 @@ class LoginServer:
 
     async def start(self) -> None:
         handlers.register_handlers()
-        self._server = await asyncio.start_server(self._accept, self._listen_host, self._listen_port)
+        self._server = await asyncio.start_server(
+            self._accept, self._listen_host, self._listen_port
+        )
         for s in self._server.sockets or []:
             log.info("LoginServer listening on %s", s.getsockname())
 
-    async def _accept(
-        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
-    ) -> None:
+    async def _accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
             writer.transport.set_write_buffer_limits(high=256 * 1024)
         except Exception:

@@ -43,9 +43,7 @@ class GameServer:
         await self.db_run.start()
         self.maps[100706] = GameMap(100706, MapType.BASE_ZONE)
         self.maps[100106] = GameMap(100106, MapType.BASE_ZONE)
-        self._server = await asyncio.start_server(
-            self._accept, self.cfg.gs.ip, self.cfg.gs.port
-        )
+        self._server = await asyncio.start_server(self._accept, self.cfg.gs.ip, self.cfg.gs.port)
         for s in self._server.sockets or []:
             log.info("GameServer listening on %s", s.getsockname())
         self._save_task = asyncio.create_task(self._save_loop())
@@ -72,9 +70,7 @@ class GameServer:
     async def enqueue_map_send(self, map_obj: GameMap, packet) -> None:
         await map_obj.send_all(packet)
 
-    async def _accept(
-        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
-    ) -> None:
+    async def _accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
             writer.transport.set_write_buffer_limits(high=256 * 1024)
         except Exception:

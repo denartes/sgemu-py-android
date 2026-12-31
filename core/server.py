@@ -30,9 +30,7 @@ class AsyncTCPServer:
         for s in self._server.sockets or []:
             log.info("%s listening on %s", self.name, s.getsockname())
 
-    async def _accept(
-        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
-    ) -> None:
+    async def _accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
             writer.transport.set_write_buffer_limits(high=256 * 1024)
         except Exception:

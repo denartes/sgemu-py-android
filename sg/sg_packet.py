@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import struct
-from typing import Awaitable, Callable, Optional, Union
+from typing import Awaitable, Callable, Union
 
 from core.packet import Packet
 
@@ -92,6 +92,7 @@ async def read_packet_from_stream(
     Returns -1 on EOF, -2 bad header, -3 decrypt failure.
     """
     import logging as _logging
+
     _log = _logging.getLogger("sg.sg_packet")
     while True:
         try:
@@ -126,7 +127,12 @@ async def read_packet_from_stream(
                     if not ok:
                         _log.warning("decrypt FAILED for op=0x%02x len=%d", op, length)
                         return -3
-                    _log.info("decrypted op=0x%02x -> dec[0]=0x%02x dec len=%d", op, dec[0] if dec else -1, len(dec))
+                    _log.info(
+                        "decrypted op=0x%02x -> dec[0]=0x%02x dec len=%d",
+                        op,
+                        dec[0] if dec else -1,
+                        len(dec),
+                    )
                     payload = dec
                 else:
                     payload = memoryview(temp)[3 : length + 3]

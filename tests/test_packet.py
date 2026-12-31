@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from core.packet import Packet, PacketError
+from core.packet import Packet
 
 
 def test_write_read_uint16() -> None:
@@ -28,4 +28,4 @@ def test_write_len() -> None:
 def test_big_endian() -> None:
     p = Packet(16)
     p.write_uint32(0xDEADBEEF)
-    assert bytes(p.buffer[:4]) == b"\xDE\xAD\xBE\xEF"
+    assert bytes(p.buffer[:4]) == b"\xde\xad\xbe\xef"

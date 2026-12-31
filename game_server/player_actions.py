@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional
 
 from data import data_loader as dl
-from data.models import Unit, UnitDB, add_unit_to_player
+from data.models import Unit, add_unit_to_player
 
 from . import send_packets as sp
 

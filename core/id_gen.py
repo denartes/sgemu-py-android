@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import queue
-from typing import Optional, Tuple
+from typing import Tuple
 
 
 class IDGenerator:

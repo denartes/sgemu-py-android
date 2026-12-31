@@ -6,7 +6,6 @@ import logging
 from typing import TYPE_CHECKING, Awaitable, Callable, Dict
 
 from data import data_loader as dl
-from data import models as M
 from sg.opcodes import Game as GC
 from sg.sg_packet import SGPacket
 
@@ -206,7 +205,7 @@ async def on_profile_request(c: "GClient", p: SGPacket) -> None:
 async def on_map_change_request(c: "GClient", p: SGPacket) -> None:
     map_id = p.read_uint32()
     x, y = p.read_int16(), p.read_int16()
-    map_type = p.read_byte()
+    p.read_byte()
     p.read_byte()
     c.player.x = x
     c.player.y = y
