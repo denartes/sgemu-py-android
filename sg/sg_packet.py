@@ -101,8 +101,6 @@ async def read_packet_from_stream(
             return -1
         if not chunk:
             return -1
-        _log.info("raw recv %d bytes: %s", len(chunk), " ".join(f"{b:02x}" for b in chunk[:96]))
-
         need = packet.index + len(chunk)
         if need > len(packet.buffer):
             packet.resize(need + 1024)

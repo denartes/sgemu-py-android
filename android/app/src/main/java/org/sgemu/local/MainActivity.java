@@ -1,18 +1,27 @@
 package org.sgemu.local;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.res.AssetManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.InputFilter;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.ArrayAdapter;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import com.chaquo.python.PyObject;
 import com.chaquo.python.Python;
@@ -21,17 +30,27 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
+    private static final Object EXPORT_LOCK = new Object();
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Button toggleButton;
+    private Button captureButton;
     private TextView statusView;
     private TextView logsView;
+    private EditText annotationView;
+    private Spinner verbosityView;
     private boolean pythonReady;
+    private boolean captureActive;
     private String status = "Stopped";
+    private String previousLogs = "";
+    private String displayedLogs = "";
 
     private final Runnable refreshTask = new Runnable() {
         @Override
@@ -52,9 +71,10 @@ public final class MainActivity extends Activity {
                 PyObject module = Python.getInstance().getModule("android_server");
                 String currentStatus = module.callAttr("get_status").toString();
                 String logs = module.callAttr("get_logs").toString();
+                boolean capturing = module.callAttr("capture_active").toString().equals("True");
                 runOnUiThread(() -> {
                     pythonReady = true;
-                    updateDisplay(currentStatus, logs);
+                    updateDisplay(currentStatus, logs, capturing);
                 });
             } catch (Exception exception) {
                 runOnUiThread(() -> {
@@ -89,8 +109,51 @@ public final class MainActivity extends Activity {
         toggleButton.setOnClickListener(this::toggleServer);
         layout.addView(toggleButton);
 
+        LinearLayout captureRow = new LinearLayout(this);
+        captureButton = new Button(this);
+        captureButton.setText("Start Capture");
+        captureButton.setOnClickListener(v -> toggleCapture());
+        captureRow.addView(captureButton);
+        verbosityView = new Spinner(this);
+        verbosityView.setAdapter(new ArrayAdapter<>(
+                this, android.R.layout.simple_spinner_dropdown_item,
+                new String[]{"metadata", "payload"}));
+        captureRow.addView(verbosityView);
+        layout.addView(captureRow);
+
+        LinearLayout annotationRow = new LinearLayout(this);
+        annotationView = new EditText(this);
+        annotationView.setSingleLine(true);
+        annotationView.setHint("Testing action (no secrets)");
+        annotationView.setFilters(new InputFilter[]{new InputFilter.LengthFilter(512)});
+        annotationRow.addView(annotationView, new LinearLayout.LayoutParams(0, -2, 1));
+        Button annotateButton = new Button(this);
+        annotateButton.setText("Annotate");
+        annotateButton.setOnClickListener(v -> annotateCapture());
+        annotationRow.addView(annotateButton);
+        layout.addView(annotationRow);
+
+        LinearLayout exportRow = new LinearLayout(this);
+        Button copyButton = new Button(this);
+        copyButton.setText("Copy capture");
+        copyButton.setOnClickListener(v -> exportCapture(false));
+        exportRow.addView(copyButton, new LinearLayout.LayoutParams(0, -2, 1));
+        Button shareButton = new Button(this);
+        shareButton.setText("Share capture");
+        shareButton.setOnClickListener(v -> exportCapture(true));
+        exportRow.addView(shareButton, new LinearLayout.LayoutParams(0, -2, 1));
+        layout.addView(exportRow);
+
+        Button clearButton = new Button(this);
+        clearButton.setText("Clear displayed logs");
+        clearButton.setOnClickListener(v -> {
+            displayedLogs = "";
+            logsView.setText("");
+        });
+        layout.addView(clearButton);
+
         TextView logHeading = new TextView(this);
-        logHeading.setText("Diagnostic logs");
+        logHeading.setText("Server logs");
         logHeading.setTextSize(18);
         logHeading.setPadding(0, 20, 0, 8);
         layout.addView(logHeading);
@@ -107,6 +170,106 @@ public final class MainActivity extends Activity {
                 new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(layout);
+    }
+
+    private void toggleCapture() {
+        if (!pythonReady) {
+            return;
+        }
+        boolean stopping = captureActive;
+        String verbosity = verbosityView.getSelectedItem().toString();
+        executor.execute(() -> {
+            try {
+                PyObject module = Python.getInstance().getModule("android_server");
+                if (stopping) {
+                    module.callAttr("stop_capture");
+                } else {
+                    module.callAttr("start_capture", verbosity);
+                }
+                runOnUiThread(this::refreshStatus);
+            } catch (Exception exception) {
+                showError(exception);
+            }
+        });
+    }
+
+    private void annotateCapture() {
+        if (!pythonReady) {
+            return;
+        }
+        String text = annotationView.getText().toString();
+        executor.execute(() -> {
+            try {
+                Python.getInstance().getModule("android_server").callAttr("annotate_capture", text);
+                runOnUiThread(() -> annotationView.setText(""));
+            } catch (Exception exception) {
+                showError(exception);
+            }
+        });
+    }
+
+    private void exportCapture(boolean share) {
+        if (!pythonReady) {
+            return;
+        }
+        executor.execute(() -> {
+            try {
+                String json = Python.getInstance().getModule("android_server")
+                        .callAttr("export_capture").toString();
+                if (!share) {
+                    runOnUiThread(() -> {
+                        ClipboardManager clipboard = (ClipboardManager)
+                                getSystemService(Context.CLIPBOARD_SERVICE);
+                        clipboard.setPrimaryClip(ClipData.newPlainText("SGEmu diagnostics", json));
+                        Toast.makeText(this, "Capture copied", Toast.LENGTH_SHORT).show();
+                    });
+                    return;
+                }
+                String name;
+                synchronized (EXPORT_LOCK) {
+                    File directory = new File(getCacheDir(), "diagnostics");
+                    if (!directory.isDirectory() && !directory.mkdirs()) {
+                        throw new IOException("Unable to create diagnostic cache");
+                    }
+                    File[] files = directory.listFiles();
+                    if (files == null) {
+                        throw new IOException("Unable to list diagnostic cache");
+                    }
+                    Arrays.sort(files, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+                    for (int i = 0; i <= files.length - 4; i++) {
+                        if (!files[i].delete()) {
+                            throw new IOException("Unable to remove old diagnostic export");
+                        }
+                    }
+                    name = UUID.randomUUID().toString().replace("-", "") + ".json";
+                    File file = new File(directory, name);
+                    if (!file.createNewFile()) {
+                        throw new IOException("Unable to create diagnostic export");
+                    }
+                    try {
+                        try (FileOutputStream output = new FileOutputStream(file)) {
+                            output.write(json.getBytes(StandardCharsets.UTF_8));
+                        }
+                    } catch (IOException exception) {
+                        file.delete();
+                        throw exception;
+                    }
+                }
+                Uri uri = Uri.parse("content://" + getPackageName()
+                        + ".diagnostics/" + name);
+                Intent intent = new Intent(Intent.ACTION_SEND)
+                        .setType("application/json")
+                        .putExtra(Intent.EXTRA_STREAM, uri)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                runOnUiThread(() -> startActivity(Intent.createChooser(intent, "Share capture")));
+            } catch (Exception exception) {
+                showError(exception);
+            }
+        });
+    }
+
+    private void showError(Exception exception) {
+        runOnUiThread(() -> Toast.makeText(this, exception.getMessage(), Toast.LENGTH_LONG).show());
     }
 
     private void toggleServer(View view) {
@@ -186,7 +349,8 @@ public final class MainActivity extends Activity {
                 PyObject module = Python.getInstance().getModule("android_server");
                 String currentStatus = module.callAttr("get_status").toString();
                 String logs = module.callAttr("get_logs").toString();
-                runOnUiThread(() -> updateDisplay(currentStatus, logs));
+                boolean capturing = module.callAttr("capture_active").toString().equals("True");
+                runOnUiThread(() -> updateDisplay(currentStatus, logs, capturing));
             } catch (Exception exception) {
                 runOnUiThread(() -> {
                     status = "Failed: " + exception.getMessage();
@@ -196,16 +360,33 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void updateDisplay(String currentStatus, String logs) {
+    private void updateDisplay(String currentStatus, String logs, boolean capturing) {
         status = currentStatus;
+        captureActive = capturing;
+        captureButton.setText(capturing ? "Stop Capture" : "Start Capture");
+        verbosityView.setEnabled(!capturing);
         statusView.setText("Status: " + currentStatus);
         toggleButton.setText(
                 currentStatus.equals("Starting") || currentStatus.equals("Running")
                         || currentStatus.equals("Stopping") || currentStatus.startsWith("Failed")
                         ? "Stop Server" : "Start Server");
         toggleButton.setEnabled(pythonReady);
-        logsView.setText(logs);
-        logsView.setContentDescription("Server diagnostic logs");
+        int overlap = 0;
+        if (logs.startsWith(previousLogs)) {
+            overlap = previousLogs.length();
+        } else if (!logs.isEmpty()) {
+            int position = previousLogs.lastIndexOf(logs.substring(0, Math.min(128, logs.length())));
+            if (position >= 0 && logs.startsWith(previousLogs.substring(position))) {
+                overlap = previousLogs.length() - position;
+            }
+        }
+        displayedLogs += logs.substring(overlap);
+        if (displayedLogs.length() > 24000) {
+            displayedLogs = displayedLogs.substring(displayedLogs.length() - 24000);
+        }
+        previousLogs = logs;
+        logsView.setText(displayedLogs);
+        logsView.setContentDescription("Server logs");
     }
 
     @Override
