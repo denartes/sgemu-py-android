@@ -20,14 +20,21 @@ android {
 
     sourceSets {
         main {
-            python.srcDir("../../")
             assets.srcDir(layout.buildDirectory.dir("generated/serverAssets"))
         }
     }
 }
 
-python {
-    version = "3.10"
+chaquopy {
+    defaultConfig {
+        version = "3.10"
+    }
+    sourceSets {
+        getByName("main") {
+            srcDir("../../")
+            exclude("android/**")
+        }
+    }
 }
 
 def repositoryRoot = project.file("../..")

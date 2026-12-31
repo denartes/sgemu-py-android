@@ -2,8 +2,8 @@ package org.sgemu.local;
 
 import android.content.Context;
 
-import com.chaquo.python.AndroidPlatform;
 import com.chaquo.python.Python;
+import com.chaquo.python.android.AndroidPlatform;
 
 final class PythonEngine {
     private PythonEngine() {}
